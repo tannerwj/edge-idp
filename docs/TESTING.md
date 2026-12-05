@@ -49,6 +49,10 @@ integrations before release.
 
 Every script prints `ok` / `FAIL` lines and exits non-zero on any failure.
 
+### Browser performance
+
+Run `node tests/e2e/performance.mjs` for a local Chromium baseline. It measures a warm Worker with a fresh browser context on each navigation and reports the median of five runs. It covers sign-in, the launcher, account, admin overview, apps, audit and People, including a 500-person directory and a narrow viewport. The same run verifies directory pagination and cross-page search, then times a successful OIDC authorization, token exchange and UserInfo request. HTML bytes are decoded document bytes. Timings depend on the host and exclude real network latency.
+
 ### Unit (`npm test`)
 
 Vitest with `environment: "node"`, including only `tests/unit.test.ts`. It

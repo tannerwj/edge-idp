@@ -1409,6 +1409,20 @@ try {
         );
       }),
     );
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: () => Promise.reject(new DOMException("Permission denied", "NotAllowedError")),
+        },
+        configurable: true,
+      });
+    });
+    await page.getByRole("button", { name: "Share…" }).click();
+    check(
+      "a blocked clipboard gives the operator a manual fallback",
+      await page.getByRole("alert").filter({ hasText: "copy it manually" }).isVisible(),
+    );
     const first = tokenIn(await waitForMail((m) => m.to.includes("mailed@example.test")));
     check(
       "the invite email carries a working link",

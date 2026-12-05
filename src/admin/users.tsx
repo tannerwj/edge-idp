@@ -1,5 +1,7 @@
 import { Hono } from "hono";
-import { getUser, listGroups, listUsers } from "../db";
+import { PEOPLE_PER_PAGE, peopleDirectory, peopleHref, personSearchText } from "./people-directory";
+import type { DirectoryCounts, PeopleFilter } from "./people-directory";
+import { getUser, listGroups } from "../db";
 import type { Group, User } from "../db";
 import * as ops from "../ops";
 import type { AdminVars } from "./shell";
@@ -62,27 +64,33 @@ function InviteDialog({ groups, emailReady }: { groups: Group[]; emailReady: boo
 export const usersAdmin = new Hono<AdminVars>();
 
 const FILTERS = ["all", "admins", "pending", "disabled"] as const;
-type Filter = (typeof FILTERS)[number];
 
-function FilterBar({ filter, n }: { filter: Filter; n: Record<Filter, number> }) {
+function FilterBar({ filter, n, q }: { filter: PeopleFilter; n: DirectoryCounts; q: string }) {
+  const searchAll = n[filter] > PEOPLE_PER_PAGE || !!q;
   return (
     <div class="filters">
-      <div class="input-search">
-        <Icon name="search" size="sm" />
-        <input
-          type="search"
-          placeholder="Filter by name, email or group…"
-          data-filter-table="people"
-          aria-label="Filter people"
-        />
-      </div>
+      <form class="row-sm wrap" action="/admin/users" method="get">
+        {filter !== "all" && <input type="hidden" name="filter" value={filter} />}
+        <div class="input-search">
+          <Icon name="search" size="sm" />
+          <input
+            type="search"
+            placeholder="Filter by name, email or group…"
+            name="q"
+            value={q}
+            data-filter-table={searchAll ? undefined : "people"}
+            aria-label="Filter people"
+          />
+        </div>
+        {searchAll && (
+          <button class="btn" type="submit">
+            Search
+          </button>
+        )}
+      </form>
       <div class="segmented right">
         {(["all", "admins", "pending", "disabled"] as const).map((f) => (
-          <a
-            key={f}
-            href={f === "all" ? "/admin/users" : `/admin/users?filter=${f}`}
-            class={filter === f ? "active" : ""}
-          >
+          <a key={f} href={peopleHref(f, q)} class={filter === f ? "active" : ""}>
             {f === "all"
               ? "All"
               : f === "admins"
@@ -100,10 +108,7 @@ function FilterBar({ filter, n }: { filter: Filter; n: Record<Filter, number> })
 
 function PersonRow({ u, k, groups }: { u: User; k: number; groups: string[] }) {
   return (
-    <tr
-      data-href={`/admin/users/${u.id}`}
-      data-filter-text={`${u.name} ${u.email} ${groups.join(" ")}`.toLowerCase()}
-    >
+    <tr data-href={`/admin/users/${u.id}`} data-filter-text={personSearchText(u, groups)}>
       <td>
         <div class="cell-user">
           <Avatar name={u.name} seed={u.id} />
@@ -146,37 +151,14 @@ function PersonRow({ u, k, groups }: { u: User; k: number; groups: string[] }) {
 
 usersAdmin.get("/", async (c) => {
   const db = c.env.DB;
-  const filter: Filter = FILTERS.find((f) => f === c.req.query("filter")) ?? "all";
-  const [users, groups, { results: keys }, { results: members }, ready] = await Promise.all([
-    listUsers(db),
+  const filter = FILTERS.find((f) => f === c.req.query("filter")) ?? "all";
+  const q = (c.req.query("q") ?? "").trim();
+  const requested = Number(c.req.query("page"));
+  const [directory, groups, ready] = await Promise.all([
+    peopleDirectory(db, filter, q, Number.isSafeInteger(requested) ? Math.max(1, requested) : 1),
     listGroups(db),
-    db
-      .prepare("SELECT user_id, COUNT(*) AS n FROM webauthn_credentials GROUP BY user_id")
-      .all<{ user_id: string; n: number }>(),
-    db
-      .prepare(
-        "SELECT m.user_id, g.name FROM group_members m JOIN groups g ON g.id = m.group_id ORDER BY g.name",
-      )
-      .all<{ user_id: string; name: string }>(),
     emailOn(c),
   ]);
-  const keyCount = new Map(keys.map((k) => [k.user_id, k.n]));
-  const memberGroups = new Map<string, string[]>();
-  for (const m of members)
-    memberGroups.set(m.user_id, [...(memberGroups.get(m.user_id) ?? []), m.name]);
-  const groupsOf = (id: string) => memberGroups.get(id) ?? [];
-  const shown = users.filter((u) => {
-    if (filter === "admins") return !!u.is_admin;
-    if (filter === "pending") return !keyCount.get(u.id) && !u.disabled;
-    if (filter === "disabled") return !!u.disabled;
-    return true;
-  });
-  const n = {
-    all: users.length,
-    admins: users.filter((u) => u.is_admin).length,
-    pending: users.filter((u) => !keyCount.get(u.id) && !u.disabled).length,
-    disabled: users.filter((u) => u.disabled).length,
-  };
   return await page(
     c,
     { active: "users", title: "People" },
@@ -202,9 +184,9 @@ usersAdmin.get("/", async (c) => {
           </div>
         }
       />
-      <FilterBar filter={filter} n={n} />
+      <FilterBar filter={filter} n={directory.counts} q={q} />
       <div class="card">
-        {shown.length ? (
+        {directory.rows.length ? (
           <div class="table-wrap">
             <table class="table" id="people">
               <thead>
@@ -217,18 +199,35 @@ usersAdmin.get("/", async (c) => {
                 </tr>
               </thead>
               <tbody>
-                {shown.map((u) => (
-                  <PersonRow key={u.id} u={u} k={keyCount.get(u.id) ?? 0} groups={groupsOf(u.id)} />
+                {directory.rows.map(({ user: u, groups: memberGroups }) => (
+                  <PersonRow key={u.id} u={u} k={u.keys} groups={memberGroups} />
                 ))}
               </tbody>
             </table>
           </div>
         ) : (
-          <Empty icon="users" title={filter === "all" ? "No one here yet" : "Nobody matches"}>
-            {filter === "all"
+          <Empty icon="users" title={directory.counts.all ? "Nobody matches" : "No one here yet"}>
+            {!directory.counts.all
               ? "Invite your first person — they'll get a link to set up a passkey."
               : "Try another filter."}
           </Empty>
+        )}
+        {directory.total > PEOPLE_PER_PAGE && (
+          <nav class="pager" aria-label="People pages">
+            <span>
+              Page {directory.page} of {Math.ceil(directory.total / PEOPLE_PER_PAGE)}
+            </span>
+            {directory.page > 1 && (
+              <a class="btn sm" href={peopleHref(filter, q, directory.page - 1)}>
+                Previous
+              </a>
+            )}
+            {directory.page * PEOPLE_PER_PAGE < directory.total && (
+              <a class="btn sm" href={peopleHref(filter, q, directory.page + 1)}>
+                Next
+              </a>
+            )}
+          </nav>
         )}
       </div>
 

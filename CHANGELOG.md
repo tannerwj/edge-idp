@@ -3,6 +3,12 @@
 What changed in each version, for people running their own copy. How to
 update: [DEPLOY.md › Staying up to date](DEPLOY.md#staying-up-to-date).
 
+## 2.7.1 — Unreleased
+
+- The People directory shows up to 50 people per page. In larger lists, use Search to find a person by name, email or group across all pages of the selected filter.
+- Audit log filters wrap on narrow screens so all categories fit without horizontal page scrolling.
+- Sharing an invite now tells the operator when the browser cannot share or copy the link.
+
 ## 2.7.0 — 2026-11-23
 
 - Feedback now names the local recipient and shows a confirmation and reply history. Admins can open Local feedback inbox under Manage, preview an edited summary and forward it to the project.

@@ -107,15 +107,7 @@ async function onCopyClick(ev: MouseEvent): Promise<void> {
   }
   const share = t?.closest<HTMLElement>("[data-share]");
   if (share) {
-    const url = share.getAttribute("data-share") ?? "";
-    if (navigator.share) {
-      navigator
-        .share({ title: share.getAttribute("data-share-title") ?? document.title, url })
-        .catch(() => {});
-    } else {
-      await navigator.clipboard.writeText(url).catch(() => {});
-      toast("Link copied");
-    }
+    await shareLink(share);
     return;
   }
   const qr = t?.closest<HTMLElement>("[data-qr]");
@@ -128,6 +120,24 @@ async function onCopyClick(ev: MouseEvent): Promise<void> {
     }
     target.replaceChildren(qrSvg(qr.getAttribute("data-qr") ?? ""));
     target.hidden = false;
+  }
+}
+
+async function shareLink(share: HTMLElement): Promise<void> {
+  const url = share.getAttribute("data-share") ?? "";
+  try {
+    if (navigator.share) {
+      await navigator.share({
+        title: share.getAttribute("data-share-title") ?? document.title,
+        url,
+      });
+    } else {
+      await navigator.clipboard.writeText(url);
+      toast("Link copied");
+    }
+  } catch (error) {
+    if (!(error instanceof DOMException && error.name === "AbortError"))
+      toast("Couldn't share the link — copy it manually.", "bad");
   }
 }
 
@@ -155,6 +165,8 @@ function qrSvg(text: string): SVGSVGElement {
 const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
 const dtf = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
+const dateOnly = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+
 function relTime(d: Date): string {
   const s = (d.getTime() - Date.now()) / 1000;
   const a = Math.abs(s);
@@ -162,7 +174,7 @@ function relTime(d: Date): string {
   if (a < 3600) return rtf.format(Math.round(s / 60), "minute");
   if (a < 86400) return rtf.format(Math.round(s / 3600), "hour");
   if (a < 7 * 86400) return rtf.format(Math.round(s / 86400), "day");
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(d);
+  return dateOnly.format(d);
 }
 
 export function initTimes(): void {

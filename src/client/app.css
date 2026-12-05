@@ -2360,6 +2360,9 @@ details.disclose[open] summary {
   align-items: center;
   margin-bottom: 14px;
 }
+.filters .segmented {
+  flex-wrap: wrap;
+}
 .filters .input-search {
   position: relative;
   flex: 1;

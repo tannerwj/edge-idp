@@ -83,7 +83,7 @@ function numOrNull(v: unknown): number | null {
   return num(v);
 }
 
-function strArray(v: unknown): string[] {
+export function strArray(v: unknown): string[] {
   const parsed: unknown = typeof v === "string" ? JSON.parse(v) : v;
   if (!Array.isArray(parsed)) throw new Error("db: expected string[] column");
   const out: string[] = [];
